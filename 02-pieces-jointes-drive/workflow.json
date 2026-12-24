@@ -1,0 +1,210 @@
+{
+  "id": "frAttachments002",
+  "name": "Pièces jointes reçues par e-mail vers Google Drive",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Pièces jointes vers Google Drive\n\n**À configurer avant activation :**\n1. Identifiants *IMAP*, *Google Drive* et *SMTP*.\n2. Dans « Classer les pièces jointes », remplacer les `ID_DOSSIER_...` et adapter les règles.\n3. Remplacer les adresses `@example.com`.\n\n⚠️ Les e-mails traités sont **marqués comme lus**.\n\nDétails : README.fr.md",
+        "width": 440,
+        "height": 560,
+        "color": 4
+      },
+      "id": "9e647b8d-f8f6-55ab-a9e8-5f2979f35469",
+      "name": "Note - Mode d'emploi",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### En cas d'échec\nUne ligne de journal est créée puis envoyée par e-mail. Si cet e-mail échoue aussi, l'exécution est marquée en erreur.",
+        "width": 500,
+        "height": 200,
+        "color": 3
+      },
+      "id": "1e318a64-ca04-5d74-a1ca-660711111a52",
+      "name": "Note - Chemin d'erreur",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        680,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "format": "simple",
+        "downloadAttachments": true,
+        "dataPropertyAttachmentsPrefixName": "attachment_",
+        "options": {}
+      },
+      "id": "140d6a8c-27c5-5c5d-b155-ba2db2fa8a7b",
+      "name": "Nouvel e-mail avec pièce jointe",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== RÈGLES À ADAPTER =====\nconst DOSSIERS = {\n  factures: 'ID_DOSSIER_FACTURES',\n  images: 'ID_DOSSIER_IMAGES',\n  documents: 'ID_DOSSIER_DOCUMENTS',\n  tableurs: 'ID_DOSSIER_TABLEURS',\n  autres: 'ID_DOSSIER_AUTRES',\n};\n// Prioritaire : adresse complète, ou domaine commençant par @\nconst PAR_EXPEDITEUR = {\n  'comptabilite@example.com': 'factures',\n};\nconst PAR_EXTENSION = {\n  jpg: 'images', jpeg: 'images', png: 'images', gif: 'images', webp: 'images', heic: 'images',\n  pdf: 'documents', doc: 'documents', docx: 'documents', odt: 'documents', txt: 'documents',\n  xls: 'tableurs', xlsx: 'tableurs', ods: 'tableurs', csv: 'tableurs',\n};\n// Jamais enregistrées (fichiers exécutables ou scripts)\nconst BLOQUEES = ['exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'js', 'vbs', 'ps1', 'jar', 'apk'];\n// ============================\n\nconst aPropre = (table, cle) => (Object.prototype.hasOwnProperty.call(table, cle) ? table[cle] : undefined);\nconst jour = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });\nconst sortie = [];\n\n$input.all().forEach((item, index) => {\n  const mail = (item && item.json) || {};\n  const de = typeof mail.from === 'string' ? mail.from : ((mail.from && mail.from.text) || '');\n  const trouve = de.match(/<([^<>]*)>\\s*$/);\n  const expediteur = (trouve ? trouve[1] : de).trim().toLowerCase();\n  const domaine = expediteur.includes('@') ? expediteur.slice(expediteur.lastIndexOf('@')) : '';\n\n  Object.entries((item && item.binary) || {}).forEach(([cle, fichier], rang) => {\n    if (!fichier) return;\n    let nom = String(fichier.fileName || '')\n      .replace(/[\\u0000-\\u001F\\u007F\\\\/:*?\"<>|]/g, '_')\n      .replace(/[. ]+$/, '')\n      .trim();\n    if (!nom) nom = `piece-jointe-${rang + 1}${fichier.fileExtension ? '.' + fichier.fileExtension : ''}`;\n    const point = nom.lastIndexOf('.');\n    const extension = (point >= 0 ? nom.slice(point + 1) : String(fichier.fileExtension || '')).toLowerCase();\n    if (BLOQUEES.includes(extension)) {\n      console.log(`[pièces jointes] fichier bloqué : .${extension}`);\n      return;\n    }\n    if (nom.length > 150) nom = nom.slice(-150);\n    const categorie = aPropre(PAR_EXPEDITEUR, expediteur)\n      || aPropre(PAR_EXPEDITEUR, domaine)\n      || aPropre(PAR_EXTENSION, extension)\n      || 'autres';\n    sortie.push({\n      json: {\n        nomFichier: `${jour}_${nom}`,\n        expediteur,\n        objet: String(mail.subject || '(sans objet)'),\n        categorie,\n        dossierId: aPropre(DOSSIERS, categorie) || DOSSIERS.autres,\n      },\n      binary: { data: fichier },\n      pairedItem: { item: index },\n    });\n  });\n});\n\nreturn sortie;\n"
+      },
+      "id": "8601da41-daa4-561d-9214-02eec986162a",
+      "name": "Classer les pièces jointes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "inputDataFieldName": "data",
+        "name": "={{ $json.nomFichier }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive",
+          "cachedResultName": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.dossierId }}"
+        },
+        "options": {}
+      },
+      "id": "836e2b5f-f2b7-588b-bd60-20f7a7577f22",
+      "name": "Enregistrer dans Google Drive",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        520,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Construit une ligne de journal pour chaque envoi raté.\nreturn $input.all().map((item, index) => {\n  let info = (item && item.json) || {};\n  const erreur = info.error;\n  try {\n    info = { ...info, ...$('Classer les pièces jointes').itemMatching(index).json };\n  } catch (e) {\n    // Lien avec la pièce jointe introuvable : on garde ce que l'on a.\n  }\n  const detail = typeof erreur === 'string' ? erreur : ((erreur && erreur.message) || 'erreur inconnue');\n  const ligneJournal = `[pièces jointes] échec pour \"${info.nomFichier || 'fichier inconnu'}\"`\n    + ` (expéditeur : ${info.expediteur || 'inconnu'}, objet : ${info.objet || 'inconnu'}) : ${detail}`;\n  console.log(ligneJournal);\n  return { json: { ligneJournal }, pairedItem: { item: index } };\n});\n"
+      },
+      "id": "321fc48c-1bc8-560d-9eb7-1092e7d5b222",
+      "name": "Préparer la ligne de journal",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "automatisation@example.com",
+        "toEmail": "responsable@example.com",
+        "subject": "ÉCHEC : pièce jointe non enregistrée dans Drive",
+        "emailFormat": "text",
+        "options": {
+          "appendAttribution": false
+        },
+        "text": "={{ $json.ligneJournal }}\n\nL'e-mail d'origine reste dans la boîte de réception (marqué comme lu)."
+      },
+      "id": "5b31e247-f88a-5ad9-be7a-308b92d49025",
+      "name": "Envoyer l'e-mail d'échec",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1040,
+        60
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "Fichier non enregistré et alerte e-mail non envoyée"
+      },
+      "id": "5c49016f-dce4-5ddb-bf23-5944e7ab9183",
+      "name": "Signaler l'échec de l'alerte",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Nouvel e-mail avec pièce jointe": {
+      "main": [
+        [
+          {
+            "node": "Classer les pièces jointes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classer les pièces jointes": {
+      "main": [
+        [
+          {
+            "node": "Enregistrer dans Google Drive",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enregistrer dans Google Drive": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Préparer la ligne de journal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer la ligne de journal": {
+      "main": [
+        [
+          {
+            "node": "Envoyer l'e-mail d'échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer l'e-mail d'échec": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Signaler l'échec de l'alerte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  }
+}
