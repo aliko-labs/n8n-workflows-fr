@@ -1,0 +1,289 @@
+{
+  "id": "frWeeklyReport03",
+  "name": "Rapport hebdomadaire Google Sheets par e-mail",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Rapport hebdomadaire\nChaque **lundi à 08:00 (Europe/Paris)**.\n\n**À configurer avant activation :**\n1. Identifiants *Google Sheets* et *SMTP*.\n2. Onglet `Ventes` avec les colonnes : `Date`, `Categorie`, `Montant`.\n3. Remplacer `ID_DU_TABLEUR`.\n4. Remplacer les adresses `@example.com`.\n\nDétails : README.fr.md",
+        "width": 440,
+        "height": 560,
+        "color": 4
+      },
+      "id": "a8a6f659-4501-5f54-8005-af86148fd48e",
+      "name": "Note - Mode d'emploi",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### En cas d'échec\nLecture impossible : un e-mail d'alerte est envoyé puis l'exécution est marquée en erreur.\nRapport non envoyé : l'exécution est marquée en erreur.",
+        "width": 540,
+        "height": 200,
+        "color": 3
+      },
+      "id": "53ab2896-31c2-5c1d-b280-535224fbed44",
+      "name": "Note - Chemins d'erreur",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        460,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "3f14fa80-8a13-5970-9ed8-7593842b7cff",
+      "name": "Chaque lundi à 08h00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_DU_TABLEUR"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Ventes"
+        },
+        "options": {}
+      },
+      "id": "b0a5d3c3-aa02-5163-a147-24fa00337103",
+      "name": "Lire le tableur",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        240,
+        0
+      ],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "lecture-ok",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notExists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4591295a-4569-5fc7-ada2-cad7756ae0d7",
+      "name": "Lecture réussie ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Totaux de la semaine écoulée (lundi à dimanche, heure de Paris).\nconst JOUR = 86400000;\nconst aujourdhui = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });\nconst maintenant = Date.parse(`${aujourdhui}T00:00:00Z`);\nconst lundiCourant = maintenant - ((new Date(maintenant).getUTCDay() + 6) % 7) * JOUR;\nconst debut = lundiCourant - 7 * JOUR;\nconst debutPrecedent = debut - 7 * JOUR;\n\nconst dateValide = (a, m, j) => {\n  const t = Date.UTC(a, m - 1, j);\n  const d = new Date(t);\n  return d.getUTCFullYear() === a && d.getUTCMonth() === m - 1 && d.getUTCDate() === j ? t : null;\n};\nconst lireDate = (v) => {\n  if (typeof v === 'number') {\n    // Numéro de série d'un tableur (jours depuis le 30/12/1899)\n    return v > 20000 && v < 80000 ? Date.UTC(1899, 11, 30) + Math.floor(v) * JOUR : null;\n  }\n  const s = String(v ?? '').trim();\n  let m = s.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})(?:[ T].*)?$/);\n  if (m) return dateValide(+m[1], +m[2], +m[3]);\n  m = s.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})(?: .*)?$/);\n  return m ? dateValide(+m[3], +m[2], +m[1]) : null;\n};\n// Retourne des centimes, ou null si le montant est illisible.\nconst lireMontant = (v) => {\n  if (typeof v === 'number') return Number.isFinite(v) ? Math.round(v * 100) : null;\n  let s = String(v ?? '').replace(/[\\s€]|EUR/gi, '');\n  if (s.includes(',')) {\n    s = s.lastIndexOf(',') > s.lastIndexOf('.')\n      ? s.replace(/\\./g, '').replace(',', '.')\n      : s.replace(/,/g, '');\n  }\n  return /^-?\\d+(\\.\\d+)?$/.test(s) ? Math.round(Number(s) * 100) : null;\n};\nconst echapper = (v) => String(v).replace(/[&<>\"']/g, (c) => (\n  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]\n));\nconst euros = (c) => `${(c / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;\nconst jourFr = (t) => new Date(t).toLocaleDateString('fr-FR', { timeZone: 'UTC' });\n\nlet total = 0;\nlet totalPrecedent = 0;\nlet nbLignes = 0;\nlet nbIgnorees = 0;\nconst categories = new Map();\n\nfor (const item of $input.all()) {\n  const ligne = (item && item.json) || {};\n  const vide = ['Date', 'Categorie', 'Montant'].every((c) => String(ligne[c] ?? '').trim() === '');\n  // Une ligne sans aucune des trois colonnes mais avec d'autres données est signalée.\n  if (vide && Object.keys(ligne).every((c) => c === 'row_number' || String(ligne[c] ?? '').trim() === '')) continue;\n  const date = lireDate(ligne.Date);\n  const montant = lireMontant(ligne.Montant);\n  if (date === null || montant === null) {\n    nbIgnorees += 1;\n    continue;\n  }\n  if (date >= debut && date < lundiCourant) {\n    const nom = String(ligne.Categorie ?? '').trim() || 'Sans catégorie';\n    const c = categories.get(nom) || { nombre: 0, total: 0 };\n    c.nombre += 1;\n    c.total += montant;\n    categories.set(nom, c);\n    total += montant;\n    nbLignes += 1;\n  } else if (date >= debutPrecedent && date < debut) {\n    totalPrecedent += montant;\n  }\n}\n\nconst periode = `du ${jourFr(debut)} au ${jourFr(lundiCourant - JOUR)}`;\nconst cellule = 'style=\"border:1px solid #ccc;padding:6px 10px\"';\nconst rangees = [...categories.entries()]\n  .sort((a, b) => b[1].total - a[1].total)\n  .map(([nom, c]) => `<tr><td ${cellule}>${echapper(nom)}</td><td ${cellule} align=\"right\">${c.nombre}</td><td ${cellule} align=\"right\">${euros(c.total)}</td></tr>`)\n  .join('');\nconst tableau = nbLignes\n  ? `<table style=\"border-collapse:collapse\"><tr><th ${cellule}>Catégorie</th><th ${cellule}>Lignes</th><th ${cellule}>Total</th></tr>${rangees}</table>`\n  : '<p>Aucune ligne enregistrée sur cette période.</p>';\nconst alerte = nbIgnorees\n  ? `<p style=\"color:#b00\">Attention : ${nbIgnorees} ligne(s) du tableur ignorée(s) (date ou montant illisible).</p>`\n  : '';\nconst html = `<div style=\"font-family:Arial,sans-serif\"><h2>Rapport hebdomadaire ${periode}</h2>`\n  + `<p><strong>Total : ${euros(total)}</strong> (${nbLignes} ligne(s))<br>Semaine précédente : ${euros(totalPrecedent)}</p>`\n  + `${tableau}${alerte}</div>`;\n\nreturn [{\n  json: {\n    sujet: `Rapport hebdomadaire ${periode} : ${euros(total)}`,\n    html,\n    total: total / 100,\n    totalPrecedent: totalPrecedent / 100,\n    nbLignes,\n    nbIgnorees,\n  },\n}];\n"
+      },
+      "id": "55771eb4-ea77-5aae-8ec7-f7244417a6ea",
+      "name": "Calculer les totaux de la semaine",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "automatisation@example.com",
+        "toEmail": "responsable@example.com",
+        "subject": "={{ $json.sujet }}",
+        "emailFormat": "html",
+        "options": {
+          "appendAttribution": false
+        },
+        "html": "={{ $json.html }}"
+      },
+      "id": "8edafe57-f983-5328-aca0-8234c5870e97",
+      "name": "Envoyer le rapport par e-mail",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        -100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "Rapport hebdomadaire non envoyé"
+      },
+      "id": "a18d4df4-fe67-54fc-887e-661a8f6ddfac",
+      "name": "Signaler l'échec d'envoi",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "automatisation@example.com",
+        "toEmail": "responsable@example.com",
+        "subject": "ÉCHEC : rapport hebdomadaire non généré",
+        "emailFormat": "text",
+        "options": {
+          "appendAttribution": false
+        },
+        "text": "Le tableur Google Sheets n'a pas pu être lu. Vérifiez l'identifiant du tableur, le nom de l'onglet et la connexion Google."
+      },
+      "id": "23165f5f-919b-59ff-b301-67db508c2de6",
+      "name": "Envoyer l'alerte de lecture",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        720,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "Lecture du tableur impossible"
+      },
+      "id": "7cbfde33-4cad-5c0d-9a31-33efb7e582d5",
+      "name": "Signaler l'échec de lecture",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        960,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Chaque lundi à 08h00": {
+      "main": [
+        [
+          {
+            "node": "Lire le tableur",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lire le tableur": {
+      "main": [
+        [
+          {
+            "node": "Lecture réussie ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lecture réussie ?": {
+      "main": [
+        [
+          {
+            "node": "Calculer les totaux de la semaine",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Envoyer l'alerte de lecture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculer les totaux de la semaine": {
+      "main": [
+        [
+          {
+            "node": "Envoyer le rapport par e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer le rapport par e-mail": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Signaler l'échec d'envoi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer l'alerte de lecture": {
+      "main": [
+        [
+          {
+            "node": "Signaler l'échec de lecture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  }
+}
