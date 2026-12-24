@@ -1,0 +1,396 @@
+{
+  "id": "frContactForm001",
+  "name": "Formulaire de contact vers Google Sheets et e-mail",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Formulaire de contact\n\n**À configurer avant activation :**\n1. Identifiants *Google Sheets* et *SMTP*.\n2. Tableur avec un onglet `Contacts` et les colonnes : `Date`, `Nom`, `E-mail`, `Téléphone`, `Message`.\n3. Remplacer `ID_DU_TABLEUR`.\n4. Remplacer les adresses `@example.com`.\n\nDétails : README.fr.md",
+        "width": 440,
+        "height": 560,
+        "color": 4
+      },
+      "id": "62d81813-adf6-5415-85ca-078eaa74a611",
+      "name": "Note - Mode d'emploi",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -520,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### En cas d'échec\nSi Google Sheets échoue, la demande est envoyée par e-mail pour ne pas la perdre, puis l'exécution est marquée en erreur.\nSi l'alerte ne part pas, l'exécution est aussi marquée en erreur (la ligne est déjà dans le tableur).",
+        "width": 520,
+        "height": 220,
+        "color": 3
+      },
+      "id": "0199118b-0e82-59db-8ce4-b1e014622025",
+      "name": "Note - Chemins d'erreur",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Contactez-nous",
+        "formDescription": "Laissez-nous un message, nous vous répondrons rapidement. Vos informations servent uniquement à traiter votre demande.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Nom",
+              "fieldName": "nom",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Adresse e-mail",
+              "fieldName": "email",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Téléphone",
+              "fieldName": "telephone",
+              "fieldType": "text",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Message",
+              "fieldName": "message",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "path": "contact",
+          "buttonLabel": "Envoyer",
+          "appendAttribution": false,
+          "ignoreBots": true,
+          "respondWithOptions": {
+            "values": {
+              "respondWith": "text",
+              "formSubmittedText": "Merci, votre message a bien été transmis."
+            }
+          }
+        }
+      },
+      "id": "91688989-8eaa-5596-8e0f-2120cdd0ce9a",
+      "name": "Formulaire de contact",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "075428b7-1297-5b34-9f8e-0355ffd227f8"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nettoie et vérifie chaque envoi du formulaire.\nconst nettoyer = (v) => (typeof v === 'string' || typeof v === 'number')\n  ? String(v).replace(/[\\u0000-\\u0008\\u000B-\\u001F\\u007F]/g, '').trim()\n  : '';\nconst uneLigne = (v) => nettoyer(v).replace(/\\s+/g, ' ');\n\nreturn $input.all().map((item, index) => {\n  const d = (item && item.json) || {};\n  const nom = uneLigne(d.nom);\n  const email = uneLigne(d.email).toLowerCase();\n  const telephone = uneLigne(d.telephone);\n  const message = nettoyer(d.message);\n  const erreurs = [];\n\n  if (nom.length < 2 || nom.length > 100) erreurs.push('nom : entre 2 et 100 caractères');\n  if (email.length > 254 || !/^[^\\s@<>(),;:\"]+@[^\\s@<>(),;:\"]+\\.[a-z]{2,}$/.test(email)) {\n    erreurs.push('e-mail : adresse invalide');\n  }\n  if (telephone) {\n    const chiffres = telephone.replace(/\\D/g, '').length;\n    if (!/^\\+?[0-9 ().\\-]+$/.test(telephone) || chiffres < 6 || chiffres > 15) {\n      erreurs.push('téléphone : numéro invalide');\n    }\n  }\n  if (message.length < 5 || message.length > 5000) erreurs.push('message : entre 5 et 5000 caractères');\n\n  return {\n    json: {\n      valide: erreurs.length === 0,\n      erreurs,\n      date: new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Paris' }),\n      nom,\n      email,\n      telephone,\n      message,\n    },\n    pairedItem: { item: index },\n  };\n});\n"
+      },
+      "id": "ae400df6-8abe-5b27-afe6-27a1793238c3",
+      "name": "Valider les champs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "champs-valides",
+              "leftValue": "={{ $json.valide }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "494ec57b-d59c-5247-9ac8-0830b7fe3458",
+      "name": "Champs valides ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "ID_DU_TABLEUR"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Contacts"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Date": "={{ $json.date }}",
+            "Nom": "={{ $json.nom }}",
+            "E-mail": "={{ $json.email }}",
+            "Téléphone": "={{ $json.telephone }}",
+            "Message": "={{ $json.message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Nom",
+              "displayName": "Nom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "E-mail",
+              "displayName": "E-mail",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Téléphone",
+              "displayName": "Téléphone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Message",
+              "displayName": "Message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "c4d618a3-b140-58a6-94d6-d6dc445e6764",
+      "name": "Ajouter la ligne dans Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        680,
+        -100
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "automatisation@example.com",
+        "toEmail": "responsable@example.com",
+        "subject": "=Nouveau contact : {{ $('Valider les champs').item.json.nom }}",
+        "emailFormat": "text",
+        "options": {
+          "appendAttribution": false
+        },
+        "text": "=Une nouvelle demande vient d'arriver.\n\nNom : {{ $('Valider les champs').item.json.nom }}\nE-mail : {{ $('Valider les champs').item.json.email }}\nTéléphone : {{ $('Valider les champs').item.json.telephone || '(non renseigné)' }}\nDate : {{ $('Valider les champs').item.json.date }}\n\nMessage :\n{{ $('Valider les champs').item.json.message }}"
+      },
+      "id": "f8085188-aa30-51a5-8321-fc27974bd8f1",
+      "name": "Envoyer l'alerte e-mail",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        920,
+        -200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "automatisation@example.com",
+        "toEmail": "responsable@example.com",
+        "subject": "ÉCHEC : demande de contact non enregistrée",
+        "emailFormat": "text",
+        "options": {
+          "appendAttribution": false
+        },
+        "text": "=L'ajout dans Google Sheets a échoué. Recopiez cette demande à la main.\n\nNom : {{ $('Valider les champs').item.json.nom }}\nE-mail : {{ $('Valider les champs').item.json.email }}\nTéléphone : {{ $('Valider les champs').item.json.telephone || '(non renseigné)' }}\nDate : {{ $('Valider les champs').item.json.date }}\n\nMessage :\n{{ $('Valider les champs').item.json.message }}"
+      },
+      "id": "aecda99b-88ff-5e68-b03f-b368fadfd85d",
+      "name": "Envoyer la demande non enregistrée",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        920,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "Ajout dans Google Sheets impossible"
+      },
+      "id": "e285f981-24d9-5a8b-8355-8f264f203a1f",
+      "name": "Signaler l'échec d'enregistrement",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "Alerte e-mail non envoyée (la ligne est dans le tableur)"
+      },
+      "id": "73603f18-c440-561a-a828-88205ad55808",
+      "name": "Signaler l'échec de l'alerte",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Trace le rejet sans recopier les données personnelles.\nreturn $input.all().map((item, index) => {\n  const erreurs = item.json && Array.isArray(item.json.erreurs) ? item.json.erreurs : [];\n  const ligneJournal = `[formulaire] envoi rejeté : ${erreurs.join(' | ') || 'motif inconnu'}`;\n  console.log(ligneJournal);\n  return { json: { ligneJournal }, pairedItem: { item: index } };\n});\n"
+      },
+      "id": "acb67d1c-b73d-5902-92d4-d78b1dcce02a",
+      "name": "Journaliser le rejet",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Formulaire de contact": {
+      "main": [
+        [
+          {
+            "node": "Valider les champs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valider les champs": {
+      "main": [
+        [
+          {
+            "node": "Champs valides ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Champs valides ?": {
+      "main": [
+        [
+          {
+            "node": "Ajouter la ligne dans Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Journaliser le rejet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ajouter la ligne dans Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Envoyer l'alerte e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Envoyer la demande non enregistrée",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer la demande non enregistrée": {
+      "main": [
+        [
+          {
+            "node": "Signaler l'échec d'enregistrement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envoyer l'alerte e-mail": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Signaler l'échec de l'alerte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Paris"
+  }
+}
